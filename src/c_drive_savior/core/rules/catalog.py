@@ -97,6 +97,22 @@ def classify_path(path: str | Path) -> Tuple[Tier, str, Optional[CatalogItem]]:
     return Tier.YELLOW, "Custom user or application path requiring confirmation.", None
 
 
+def get_owning_processes(path: str | Path) -> List[str]:
+    """Programs that own the target, anything inside it, or a catalog folder around it."""
+    target = Path(path)
+    targets = {target.absolute(), target.resolve()}
+    owners: List[str] = []
+    for item in CATALOG_ITEMS:
+        if not item.owning_processes:
+            continue
+        for known in item.resolve_paths():
+            knowns = {known.absolute(), known.resolve()}
+            if any(t == k or t in k.parents or k in t.parents for t in targets for k in knowns):
+                owners.extend(p for p in item.owning_processes if p not in owners)
+                break
+    return owners
+
+
 def get_rule_catalog() -> List[CatalogItem]:
     """Return all defined catalog items in knowledge graph."""
     return CATALOG_ITEMS

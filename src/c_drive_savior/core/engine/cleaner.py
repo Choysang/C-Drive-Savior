@@ -9,6 +9,7 @@ from typing import List, Optional
 
 from c_drive_savior.core.native.junction import is_junction
 from c_drive_savior.core.native.process_lock import check_conflicting_processes
+from c_drive_savior.core.rules.catalog import get_owning_processes
 from c_drive_savior.domain.models import ActionResult
 
 
@@ -31,8 +32,17 @@ class PrecisionCleaner:
             if p_str == red or p_str.startswith(red + "\\"):
                 return ActionResult(op_id=target_path, status="failed", message="Refusing to clean protected system path.")
 
-        # Check process conflicts
-        conflicts = check_conflicting_processes(owning_processes or [])
+        # Check process conflicts: the catalog knows the owners even when the caller names none.
+        # If this cannot be verified, leave the files alone.
+        try:
+            owners = list(dict.fromkeys([*(owning_processes or []), *get_owning_processes(target_path)]))
+            conflicts = check_conflicting_processes(owners, strict=True)
+        except Exception as exc:
+            return ActionResult(
+                op_id=target_path,
+                status="skipped",
+                message=f"Could not verify running processes, nothing was deleted: {exc}",
+            )
         if conflicts:
             return ActionResult(
                 op_id=target_path,
