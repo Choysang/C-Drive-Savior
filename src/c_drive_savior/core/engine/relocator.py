@@ -11,6 +11,7 @@ from typing import Dict, Any, Optional
 
 from c_drive_savior.core.native.junction import create_junction, is_junction, remove_junction
 from c_drive_savior.core.native.process_lock import check_conflicting_processes
+from c_drive_savior.core.rules.catalog import get_owning_processes
 from c_drive_savior.domain.models import ActionResult
 
 
@@ -61,6 +62,16 @@ class TransactionalRelocator:
             "can_proceed": free_bytes > (total_bytes * 1.15),
         }
 
+    @staticmethod
+    def _blocked_reason(source_path: str, expected_processes: Optional[list]) -> str:
+        """Why the source must not be moved now; empty when no owning program is running."""
+        try:
+            owners = list(dict.fromkeys([*(expected_processes or []), *get_owning_processes(source_path)]))
+            conflicts = check_conflicting_processes(owners, strict=True)
+        except Exception as exc:
+            return f"Could not verify running processes: {exc}"
+        return f"Blocked by running processes: {', '.join(conflicts)}" if conflicts else ""
+
     def execute_relocation(
         self,
         source_path: str,
@@ -76,14 +87,10 @@ class TransactionalRelocator:
                 message="Target drive does not have enough free space (required 115% of source).",
             )
 
-        # Check process conflicts
-        conflicts = check_conflicting_processes(expected_processes or [])
-        if conflicts:
-            return ActionResult(
-                op_id=source_path,
-                status="skipped",
-                message=f"Blocked by running processes: {', '.join(conflicts)}",
-            )
+        # Check process conflicts: the catalog knows the owners even when the caller names none
+        blocked = self._blocked_reason(source_path, expected_processes)
+        if blocked:
+            return ActionResult(op_id=source_path, status="skipped", message=f"{blocked}. Nothing was moved.")
 
         src = Path(plan["source"])
         dst = Path(plan["destination"])
@@ -120,6 +127,15 @@ class TransactionalRelocator:
                 op_id=source_path,
                 status="failed",
                 error="Destination size verification failed. Some files were locked or skipped.",
+            )
+
+        # The copy can take minutes, so an owning program may have started meanwhile
+        blocked = self._blocked_reason(source_path, expected_processes)
+        if blocked:
+            return ActionResult(
+                op_id=source_path,
+                status="skipped",
+                message=f"{blocked}. The original is untouched; an unused copy remains at {dst}.",
             )
 
         # Step 3: Atomic Swap with Rollback Guard
