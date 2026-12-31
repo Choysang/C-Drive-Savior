@@ -73,7 +73,7 @@ def main():
             print(f"Recommended Move Candidates: {summary['recommended_moves_count']}\n")
 
     elif args.command == "clean":
-        res = PrecisionCleaner.clean_target(args.path, is_temp="temp" in args.path.lower())
+        res = PrecisionCleaner.clean_target(args.path, is_temp_dir="temp" in args.path.lower())
         print(f"Status: {res.status} | {res.message}")
 
     elif args.command == "relocate":
